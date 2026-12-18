@@ -8,6 +8,32 @@ journal de toutes les actions.
 - `index.html` : la page, sans framework ni build. On l'ouvre directement dans un navigateur.
 - `script.js` : l'état de la partie, les règles, l'application des actions et le rendu.
 - `style.css` : le thème et la mise en page (variables CSS en tête de fichier).
+- `i18n.js` : les textes de l'interface en français et en anglais (chargé avant `script.js`).
+
+## Langues
+- Le jeu, ses règles et ses termes sont en français : le français est le texte de référence,
+  l'anglais une traduction. En cas de doute, c'est le français qui fait foi.
+- La langue vient du choix du joueur (sélecteur FR / EN de la barre du haut, gardé dans
+  `localStorage`), sinon des langues préférées du navigateur (`navigator.languages`) ; français si
+  ni le français ni l'anglais n'y sont.
+- Tous les textes affichés sont dans `I18N` (`i18n.js`) : `text` (clé → texte, ou fonction des
+  paramètres), et les noms `seats`, `characters`, `suits`, `letters`, `lengths`, `ringSides`.
+  Une clé manquante en anglais retombe sur le français. Toute nouvelle clé s'ajoute dans les deux
+  langues.
+- Les identifiants restent français (`Frodon`, `C3`) ; l'affichage les traduit (`charName`,
+  `cardCode`, `suitName`, `seatName`). En anglais, les cartes s'écrivent avec les lettres H, M, F,
+  S, R (Hills, Mountains, Forests, Shadows, Rings) ; la saisie accepte les lettres des deux langues.
+- Un message est `msg(clé, paramètres)`, un objet JSON simple. Les paramètres sont des données
+  brutes (indice de place, clé de personnage, code de carte), jamais du texte déjà traduit. Le
+  journal et les règles gardent des messages, traduits par `t()` au rendu : changer de langue
+  retraduit tout, y compris le journal.
+- Règles : le bouton « Règles » de la barre du haut ouvre une fenêtre (`<dialog>`) avec les règles
+  du jeu, dans la langue choisie (`rules` de chaque langue dans `I18N`, avec son propre sélecteur
+  FR / EN). La liste des couleurs et les personnages des chapitres viennent de la configuration
+  (`renderRules`). Toute règle ajoutée au jeu s'ajoute aussi à ce texte, en français et en anglais,
+  et les « Points à confirmer » y suivent ceux de ce fichier.
+- Les textes fixes de `index.html` portent `data-i18n` (texte), `data-i18n-placeholder`,
+  `data-i18n-aria-label` ou `data-i18n-title`, appliqués par `renderStaticText()`.
 
 ## Style visuel
 - Une table de jeu : fond sombre, tapis vert au centre, accents or (couleur de l'Anneau). Titres
@@ -16,26 +42,31 @@ journal de toutes les actions.
 - Les cartes ressemblent à de vraies cartes : fond parchemin, rang dans les coins, symbole de
   couleur au centre (`SUIT_ICONS`). Chaque couleur a sa teinte (`.s-C`, `.s-M`…). Le 1 d'Anneau
   brille. Dos de carte vert et or pour les cartes cachées.
-- Mise en page : barre du haut (chapitre, carte perdue, pion Anneau, pions Étoile, bouton « Nouvelle
-  manche »), bandeau de consigne (ce qu'il faut faire maintenant et les boutons de choix), puis la
+- Mise en page : barre du haut (chapitre, carte perdue, pion Anneau, pions Étoile, boutons
+  « Règles » et « Nouvelle manche », sélecteur de langue), bandeau de consigne (ce qu'il faut faire maintenant et les boutons de choix), puis la
   pyramide, le pli, et les deux joueurs. À droite : Personnages et Journal.
 - Guider sans contraindre : la place dont c'est le tour est encadrée d'or ; les cartes qui seraient
   refusées sont assombries (`legal`, calculé avec les règles) mais restent cliquables. Une action
   refusée affiche son motif dans une notification (toast), et le journal la garde.
+- Téléphones (≤ 600 px, fin de `style.css`) : cartes plus petites, barre du haut compacte qui défile
+  avec la page (titre et langue, puis les boutons, puis les pastilles), mains ouvertes en rangées
+  sans chevauchement pour pouvoir toucher chaque carte. Rien ne doit dépasser le bord de l'écran.
+  Les effets de survol sont réservés aux appareils qui en ont (`@media (hover: hover)`).
 - Les boutons principaux sont dorés, les autres discrets. Coins arrondis, ombres légères,
   animations courtes (carte posée, consigne qui attend un choix).
 
 ## Architecture (`script.js`)
 - Configuration :
   - `SUITS` : les couleurs du paquet et le nombre de rangs de chacune.
-  - `CHARACTERS` : les personnages. Chacun a un objectif (texte), une fonction `value(state, player)`
-    qui affiche la progression, une fonction `check(state, player)` qui dit si l'objectif est atteint
+  - `CHARACTERS` : les personnages, indexés par leur nom français. Leur objectif est le texte
+    `obj.<nom>` de `i18n.js`. Chacun a une fonction `value(state, player)` qui renvoie la progression
+    (un message), une fonction `check(state, player)` qui dit si l'objectif est atteint
     et, si besoin, `setAside(card)` : les cartes gagnées à mettre de côté face visible.
     Propriétés de mise en place : `ringBearer` (joué par qui reçoit l'Anneau unique, ouvre le premier
     pli), `takesLostCard` (prend la carte perdue), `exchangeWith` (personnages avec qui il peut
     échanger une carte ; s'il y en a plusieurs en jeu, son joueur choisit, avec `choosePartner`).
   - `ONE_RING` : la carte Anneau unique, le 1 d'Anneau (`A1`).
-  - `CHAPTERS` : les 18 chapitres, chacun avec sa longueur (court ou long), ses personnages, ceux qui
+  - `CHAPTERS` : les 18 chapitres, chacun avec sa longueur (`short` ou `long`), ses personnages, ceux qui
     ont une étoile (`required`, à choisir obligatoirement) et ses pions.
   - Une carte s'écrit lettre de couleur + rang, par exemple `C3` ou `A1`.
 - `state` : l'état d'une manche (phase, chapitre, personnages, ordre de choix, échanges, mains, pli
@@ -44,7 +75,7 @@ journal de toutes les actions.
   C'est un objet JSON simple et sérialisable.
 - `DRAFT_RULES`, `EXCHANGE_RULES` et `PLAY_RULES` : les règles du choix des personnages, des
   échanges et du jeu. Chaque règle est une fonction
-  `(state, action) => null | "message"`. Elle renvoie un message d'erreur si l'action viole la règle.
+  `(state, action) => null | msg(...)`. Elle renvoie un message d'erreur si l'action viole la règle.
 - `newRound` : la mise en place. Le joueur qui a l'Anneau unique prend Frodon, puis on prépare le
   choix des personnages. `pick(character)` attribue un personnage au joueur dont c'est le tour.
   `finishDraft` prépare la file des actions de mise en place ; `advanceSetup` exécute celles qui
@@ -142,7 +173,9 @@ journal de toutes les actions.
   12 (Gandalf a pris la carte perdue), la manche dure 12 plis et il reste une carte non jouée.
 
 ## Conventions
-- Code et identifiants en anglais. Textes de l'interface et messages d'erreur en français.
+- Code et identifiants en anglais, sauf les noms de personnages et les codes de carte (français).
+  Textes de l'interface et messages d'erreur dans `i18n.js`, en français et en anglais : aucun
+  texte affiché écrit en dur dans `script.js` ou `index.html` sans clé `data-i18n`.
 - JavaScript natif, sans dépendance.
 - Une règle = une fonction, avec un commentaire qui cite la règle du livret qu'elle applique.
 - Une action refusée ne modifie jamais l'état.

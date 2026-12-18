@@ -2,12 +2,13 @@
 
 // ---------- Configuration ----------
 // A card is written as its suit letter followed by its rank: "C3", "A1".
+// Suit names (Colline, Montagne, Forêt, Ombre, Anneau) are in i18n.js.
 const SUITS = {
-  C: { label: 'Colline', ranks: 8 },
-  M: { label: 'Montagne', ranks: 8 },
-  F: { label: 'Forêt', ranks: 8 },
-  O: { label: 'Ombre', ranks: 8 },
-  A: { label: 'Anneau', ranks: 5 },
+  C: { ranks: 8 },
+  M: { ranks: 8 },
+  F: { ranks: 8 },
+  O: { ranks: 8 },
+  A: { ranks: 5 },
 };
 // The One Ring is the card 1 of Anneau.
 const ONE_RING = 'A1';
@@ -15,14 +16,16 @@ const ONE_RING = 'A1';
 // may open a trick with an Anneau card until a player has played an Anneau card in a trick (because
 // they could not follow suit). The following tricks may then be opened with Anneau, and the token
 // is flipped to "ouverture possible".
-const RING_TOKEN_START = 'ouverture impossible';
-const RING_TOKEN_OPEN = 'ouverture possible';
+// The sides are stored as 'closed' / 'open'; their names are in i18n.js.
+const RING_TOKEN_START = 'closed';
+const RING_TOKEN_OPEN = 'open';
 
-const PLAYER_NAMES = ['Joueur 1', 'Joueur 2'];
+const PLAYERS = 2;
 // With 2 players, a third, fictitious player plays the cards that were not dealt.
-// SEATS: everyone who holds a hand and plays in tricks; seat index = player index.
-const DUMMY = PLAYER_NAMES.length === 2 ? PLAYER_NAMES.length : -1;
-const SEATS = DUMMY >= 0 ? [...PLAYER_NAMES, 'Joueur fictif'] : PLAYER_NAMES;
+// SEATS: everyone who holds a hand and plays in tricks; seat index = player index. Seat names
+// (Joueur 1, Joueur 2, Joueur fictif) are in i18n.js.
+const DUMMY = PLAYERS === 2 ? PLAYERS : -1;
+const SEATS = Array.from({ length: DUMMY >= 0 ? PLAYERS + 1 : PLAYERS }, (_, i) => i);
 
 // The fictitious player's hand is laid out open as a pyramid of 5/4/3 cards: row 0 is the bottom
 // row (5 cards), row 2 the top row (3 cards). Each card of a higher row is blocked by the 2 cards
@@ -70,8 +73,9 @@ const sortCards = cards => cards.slice().sort((a, b) =>
 
 const trickCount = (s, p) => s.tricks.filter(t => t.winner === p).length;
 
-// Characters.
-// - objective / value / check: the objective text, its progress, whether it is met.
+// Characters. The key is the French name; displayed names and objective texts ('obj.<key>') are in
+// i18n.js.
+// - value / check: the objective's progress (a message), whether it is met.
 //   value and check take the state and the player who holds the character.
 // - ringBearer: played by whoever receives the One Ring; leads the first trick.
 // - takesLostCard: takes the lost card (the card left over by the deal).
@@ -83,46 +87,43 @@ const CHARACTERS = {
   Frodon: {
     ringBearer: true,
     setAside: c => suitOf(c) === 'A',
-    objective: 'Remporter au moins 4 cartes Anneau',
-    value: (s, p) => s.won[p].filter(c => suitOf(c) === 'A').length + ' carte(s) Anneau',
+    value: (s, p) => msg('count.ringCards', { n: s.won[p].filter(c => suitOf(c) === 'A').length }),
     check: (s, p) => s.won[p].filter(c => suitOf(c) === 'A').length >= 4,
   },
   Bilbon: {
-    objective: 'Remporter au moins 3 plis',
-    value: (s, p) => trickCount(s, p) + ' pli(s)',
+    value: (s, p) => msg('count.tricks', { n: trickCount(s, p) }),
     check: (s, p) => trickCount(s, p) >= 3,
   },
   Gandalf: {
     takesLostCard: true,
     exchangeWith: ['Frodon'],
-    objective: 'Remporter au moins 1 pli',
-    value: (s, p) => trickCount(s, p) + ' pli(s)',
+    value: (s, p) => msg('count.tricks', { n: trickCount(s, p) }),
     check: (s, p) => trickCount(s, p) >= 1,
   },
   Pippin: {
     exchangeWith: ['Frodon', 'Sam', 'Merry'],
     endOnly: true,
-    objective: 'Être le joueur qui remporte le moins de plis (égalité acceptée)',
-    value: (s) => SEATS.map((_, q) => trickCount(s, q)).join(' / ') + ' pli(s)',
+    value: (s) => msg('count.tricksAll', { counts: SEATS.map((_, q) => trickCount(s, q)) }),
     check: (s, p) => SEATS.every((_, q) => trickCount(s, p) <= trickCount(s, q)),
   },
 };
 
 // TO FILL IN: chapters 2 to 18.
-// length: 'court' or 'long'. A short chapter is won when every chosen character meets its objective.
+// length: 'short' (court) or 'long'. A short chapter is won when every chosen character meets its objective.
 // required: characters that must be chosen; the others may be left out.
 const CHAPTERS = Array.from({ length: 18 }, (_, i) => ({ number: i + 1, length: '?', characters: [], required: [], tokens: {} }));
 Object.assign(CHAPTERS[0], {
-  length: 'court',
+  length: 'short',
   characters: ['Frodon', 'Bilbon', 'Gandalf', 'Pippin'],
   required: ['Frodon', 'Bilbon'],
-  tokens: { 'Anneau': 1, 'Étoile': 4 },
+  tokens: { ring: 1, star: 4 },
 });
 
 // ---------- State ----------
 
 let state = null;
 
+// text and errors are messages (msg): translated when displayed.
 const log = (s, text, errors = []) => s.log.push({ trick: s.tricks.length + 1, text, errors });
 
 // Setup order:
@@ -161,7 +162,7 @@ function newRound(chapter, hands, lostCard) {
   if (bearer && ringHolder >= 0) {
     s.owners[bearer] = ringHolder;
     s.ringToken = { holder: ringHolder, side: RING_TOKEN_START };
-    log(s, `${SEATS[ringHolder]} a l'Anneau unique (${ONE_RING}) : il prend ${bearer} et le pion Anneau, côté « ${RING_TOKEN_START} »`);
+    log(s, msg('log.ringDealt', { seat: ringHolder, card: ONE_RING, character: bearer, side: RING_TOKEN_START }));
   }
 
   // The player who received the 1 of Anneau controls the pyramid: picks the fictitious player's
@@ -170,7 +171,7 @@ function newRound(chapter, hands, lostCard) {
   // its right: the previous seat in play order.
   if (DUMMY >= 0) {
     s.controller = ringHolder >= 0 && ringHolder !== DUMMY ? ringHolder : (DUMMY - 1 + SEATS.length) % SEATS.length;
-    log(s, `${PLAYER_NAMES[s.controller]} contrôle le joueur fictif (pyramide)`);
+    log(s, msg('log.controller', { player: s.controller }));
   }
 
   s.draft = draftOrder(s.owners[bearer] ?? 0, bearer in s.owners);
@@ -222,11 +223,11 @@ function advanceSetup() {
       const p = s.owners[a.character];
       s.hands[p] = sortCards([...s.hands[p], s.lostCard]);
       if (p === DUMMY) addToPyramid(s, s.lostCard);
-      log(s, `${SEATS[p]} (${a.character}) prend la carte perdue ${s.lostCard}`);
+      log(s, msg('log.takesLost', { seat: p, character: a.character, card: s.lostCard }));
     } else if (a.to === null) {
       return;  // waiting for the partner choice
     } else if (s.owners[a.from] === s.owners[a.to]) {
-      log(s, `Échange ${a.from} ↔ ${a.to} sans effet : même joueur`);
+      log(s, msg('log.sameOwner', { from: a.from, to: a.to }));
     } else return;
     s.setup.shift();
   }
@@ -238,7 +239,7 @@ function startPlay() {
   s.phase = 'play';
   const bearer = Object.keys(s.owners).find(n => CHARACTERS[n].ringBearer);
   s.leader = bearer ? s.owners[bearer] : 0;
-  log(s, `${SEATS[s.leader]}${bearer ? ` (${bearer})` : ''} ouvre le premier pli`);
+  log(s, msg('log.leadsFirst', { seat: s.leader, character: bearer }));
 }
 
 // Seats are in clockwise order: the next seat is the player on the left, the previous one on the right.
@@ -251,16 +252,16 @@ const exchangePlayers = (s, e) => [s.owners[e.from], s.owners[e.to]];
 const exchangeGiver = (s, e) => exchangePlayers(s, e)[e.given.length];
 
 // ---------- Rules ----------
-// Each rule returns null if the action is allowed, or an error message in French.
+// Each rule returns null if the action is allowed, or an error message (msg, texts in i18n.js).
 
 const DRAFT_RULES = [
-  (s) => s.phase !== 'draft' ? 'Les personnages sont déjà choisis.' : null,
+  (s) => s.phase !== 'draft' ? msg('err.charactersChosen') : null,
 
   // Players pick in turn, starting to the left of Frodon.
-  (s, a) => a.player !== s.draft[0] ? `C'est à ${SEATS[s.draft[0]]} de choisir un personnage.` : null,
+  (s, a) => a.player !== s.draft[0] ? msg('err.notYourPick', { seat: s.draft[0] }) : null,
 
   // The character must be in the chapter and not already taken.
-  (s, a) => !available(s).includes(a.character) ? `${a.character} n'est pas disponible.` : null,
+  (s, a) => !available(s).includes(a.character) ? msg('err.notAvailable', { character: a.character }) : null,
 
   // Characters with a star must be chosen, but not necessarily first: refuse an optional character
   // if the picks left would not be enough for the required characters still free.
@@ -268,7 +269,7 @@ const DRAFT_RULES = [
     const required = missingRequired(s).filter(n => n !== a.character);
     const picksLeft = Math.min(s.draft.length - 1, available(s).length - 1);
     return required.length > picksLeft
-      ? `Il faut encore choisir ${required.join(', ')} (personnage(s) à étoile).` : null;
+      ? msg('err.requiredLeft', { characters: required }) : null;
   },
 ];
 
@@ -276,21 +277,20 @@ const EXCHANGE_RULES = [
   // The active player gives a card first; then the player who received it gives one back.
   (s, a) => {
     const giver = exchangeGiver(s, currentExchange(s));
-    return a.player !== giver ? `C'est à ${SEATS[giver]} de donner une carte.` : null;
+    return a.player !== giver ? msg('err.notYourGive', { seat: giver }) : null;
   },
   // Frodon cannot exchange the 1 of Anneau.
-  (s, a) => a.card === ONE_RING ? "Frodon ne peut pas échanger le 1 d'Anneau." : null,
+  (s, a) => a.card === ONE_RING ? msg('err.oneRingExchange') : null,
 
   // The card must be in the hand. The pyramid gives only an uncovered card of the bottom row.
   (s, a) => !exchangeable(s, a.player).includes(a.card)
-    ? (a.player === DUMMY ? `La pyramide n'échange que les cartes non recouvertes de la rangée du bas.`
-      : `${a.card} n'est pas dans la main.`) : null,
+    ? (a.player === DUMMY ? msg('err.pyramidExchange') : msg('err.notInHand', { card: a.card })) : null,
 ];
 
 const PLAY_RULES = [
   // Whoever plays the 1 of Anneau decides at once whether to win the trick with it.
   (s) => s.ringChoice !== null
-    ? `${SEATS[s.ringChoice]} doit d'abord décider s'il remporte le pli avec le 1 d'Anneau.` : null,
+    ? msg('err.ringChoiceFirst', { seat: s.ringChoice }) : null,
 
   // Opening with Anneau: not allowed until a player has played an Anneau card in a trick because
   // they could not follow suit.
@@ -299,19 +299,19 @@ const PLAY_RULES = [
   (s, a) => {
     if (s.trick.length > 0 || s.ringsOpen || suitOf(a.card) !== 'A') return null;
     if (playable(s, a.player).every(c => suitOf(c) === 'A')) return null;
-    return "Ouverture à Anneau impossible : personne n'a encore joué d'Anneau faute de pouvoir suivre.";
+    return msg('err.ringLead');
   },
 
   // The round is over once a player has no card left.
-  (s) => isOver(s) ? 'La manche est terminée.' : null,
+  (s) => isOver(s) ? msg('err.roundOver') : null,
 
   // Players play in turn, starting with the player who opens the trick.
-  (s, a) => a.player !== toPlay(s) ? `C'est à ${SEATS[toPlay(s)]} de jouer.` : null,
+  (s, a) => a.player !== toPlay(s) ? msg('err.notYourTurn', { seat: toPlay(s) }) : null,
 
   // The card must be in the player's hand. The fictitious player plays a card of the pyramid that
   // is not blocked by cards of the row below.
   (s, a) => !playable(s, a.player).includes(a.card)
-    ? (a.player === DUMMY ? `${a.card} est bloquée dans la pyramide.` : `${a.card} n'est pas dans la main.`) : null,
+    ? msg(a.player === DUMMY ? 'err.blocked' : 'err.notInHand', { card: a.card }) : null,
 
   // Following suit: the other players, clockwise from the first, must play a card of the opening
   // suit if they can (the fictitious player: with its uncovered cards). Otherwise, any card.
@@ -320,7 +320,7 @@ const PLAY_RULES = [
     const led = suitOf(s.trick[0].card);
     const canFollow = playable(s, a.player).some(c => suitOf(c) === led);
     return canFollow && suitOf(a.card) !== led
-      ? `Il faut suivre à la couleur (${SUITS[led].label}).` : null;
+      ? msg('err.followSuit', { suit: led }) : null;
   },
 ];
 
@@ -337,9 +337,9 @@ function trickWinner(trick) {
 
 // A click on a card: give it in the current exchange, or play it.
 function clickCard(player, card) {
-  if (state.phase === 'draft') log(state, `${SEATS[player]} joue ${card}`, ['Il faut d\'abord choisir les personnages.']);
+  if (state.phase === 'draft') log(state, msg('log.plays', { seat: player, card }), [msg('err.draftFirst')]);
   else if (state.phase === 'setup' && currentExchange(state).to === null)
-    log(state, `${SEATS[player]} choisit ${card}`, [`Il faut d'abord choisir avec qui ${currentExchange(state).from} échange.`]);
+    log(state, msg('log.choosesCard', { seat: player, card }), [msg('err.partnerFirst', { character: currentExchange(state).from })]);
   else if (state.phase === 'setup') exchange(player, card);
   else play(player, card);
   render();
@@ -348,9 +348,9 @@ function clickCard(player, card) {
 // A character with several possible exchange partners: its player chooses one.
 function choosePartner(partner) {
   const s = state, e = currentExchange(s);
-  const error = !e || e.to !== null ? "Il n'y a pas de partenaire d'échange à choisir."
-    : !e.candidates.includes(partner) ? `${e.from} ne peut pas échanger avec ${partner}.` : null;
-  log(s, `${e ? e.from : '-'} choisit d'échanger avec ${partner}`, error ? [error] : []);
+  const error = !e || e.to !== null ? msg('err.noPartnerChoice')
+    : !e.candidates.includes(partner) ? msg('err.badPartner', { character: e.from, partner }) : null;
+  log(s, msg('log.choosesPartner', { from: e ? e.from : null, partner }), error ? [error] : []);
   if (!error) {
     e.to = partner;
     advanceSetup();
@@ -365,7 +365,7 @@ function pick(character) {
   let error = null;
   for (const r of DRAFT_RULES) if ((error = r(s, { player, character }))) break;
   const errors = error ? [error] : [];
-  log(s, `${player === undefined ? '-' : SEATS[player]} choisit ${character}`, errors);
+  log(s, msg('log.picks', { seat: player, character }), errors);
   if (errors.length === 0) {
     s.owners[character] = player;
     s.draft.shift();
@@ -382,9 +382,9 @@ function exchange(player, card) {
   const errors = EXCHANGE_RULES.map(r => r(s, { player, card })).filter(Boolean);
   const [p, q] = exchangePlayers(s, e);
   const to = player === p ? q : p;
-  // A card given by the pyramid is open; a card from a hand is given face down.
-  const what = player === DUMMY ? card : errors.length ? card : 'une carte face cachée';
-  log(s, `Échange ${e.from} ↔ ${e.to} : ${SEATS[player]} donne ${what} à ${SEATS[to]}`, errors);
+  // A card given by the pyramid is open; a card from a hand is given face down (card: null).
+  const shown = player === DUMMY || errors.length ? card : null;
+  log(s, msg('log.gives', { from: e.from, to: e.to, seat: player, card: shown, receiver: to }), errors);
   if (errors.length) return;
   moveCard(s, player, to, card);
   e.given.push(card);
@@ -406,7 +406,7 @@ function play(player, card) {
   const s = state, action = { player, card };
   const errors = PLAY_RULES.map(r => r(s, action)).filter(Boolean);
   const opens = s.trick.length === 0 && !errors.length;
-  log(s, opens ? `${SEATS[player]} ouvre le pli à ${SUITS[suitOf(card)].label} avec ${card}` : `${SEATS[player]} joue ${card}`, errors);
+  log(s, opens ? msg('log.opens', { seat: player, suit: suitOf(card), card }) : msg('log.plays', { seat: player, card }), errors);
   if (errors.length) return;
   s.hands[player].splice(s.hands[player].indexOf(card), 1);
   if (player === DUMMY) s.pyramid.find(x => x.card === card).card = null;
@@ -416,8 +416,7 @@ function play(player, card) {
   if (!s.ringsOpen && suitOf(card) === 'A') {
     s.ringsOpen = true;
     if (s.ringToken) s.ringToken.side = RING_TOKEN_OPEN;
-    log(s, `${SEATS[player]} a joué un Anneau : ouverture à Anneau possible` +
-      (s.ringToken ? `, le pion Anneau est retourné côté « ${RING_TOKEN_OPEN} »` : ''));
+    log(s, msg('log.ringPlayed', { seat: player, side: s.ringToken ? RING_TOKEN_OPEN : null }));
   }
   if (card === ONE_RING) {
     s.ringChoice = player;
@@ -430,12 +429,10 @@ function play(player, card) {
 function chooseRing(claim) {
   const s = state;
   if (s.ringChoice === null) return;
-  const t = s.trick.find(x => x.card === ONE_RING);
-  t.claim = claim;
+  const ring = s.trick.find(x => x.card === ONE_RING);
+  ring.claim = claim;
   s.ringChoice = null;
-  log(s, claim
-    ? `${SEATS[t.player]} décide de remporter le pli avec le 1 d'Anneau`
-    : `${SEATS[t.player]} décide de ne pas remporter le pli : le 1 d'Anneau ne vaut que 1 d'Anneau`);
+  log(s, msg(claim ? 'log.ringClaim' : 'log.ringNoClaim', { seat: ring.player }));
   endTrickIfComplete();
   render();
 }
@@ -445,7 +442,7 @@ function endTrickIfComplete() {
   if (s.trick.length < SEATS.length) return;
   const winner = trickWinner(s.trick);
   const cards = s.trick.map(t => t.card);
-  log(s, `${SEATS[winner]} remporte le pli (${cards.join(', ')}) et le pose face cachée sur sa pile`);
+  log(s, msg('log.trickWon', { seat: winner, cards }));
   s.tricks.push({ number: s.tricks.length + 1, cards, winner, plays: s.trick.map(x => ({ ...x })) });
   s.won[winner].push(...cards);
   s.trick = [];
@@ -460,7 +457,7 @@ function updateStars(s) {
     const c = CHARACTERS[n];
     if (s.stars.includes(n) || (c.endOnly && !isOver(s)) || !c.check(s, s.owners[n])) continue;
     s.stars.push(n);
-    log(s, `Objectif de ${n} atteint : ${SEATS[s.owners[n]]} pose un pion Étoile sur ${n}`);
+    log(s, msg('log.star', { character: n, seat: s.owners[n] }));
   }
 }
 
@@ -485,20 +482,25 @@ function randomDeal() {
     deck = shuffle([...deck, ONE_RING]);
   }
   // With 2 players, the cards not dealt make the hand of the fictitious player.
-  const n = HAND_SIZE[PLAYER_NAMES.length];
-  const hands = PLAYER_NAMES.map((_, p) => deck.slice(p * n, (p + 1) * n));
-  if (DUMMY >= 0) hands.push(deck.slice(PLAYER_NAMES.length * n));
+  const n = HAND_SIZE[PLAYERS];
+  const hands = Array.from({ length: PLAYERS }, (_, p) => deck.slice(p * n, (p + 1) * n));
+  if (DUMMY >= 0) hands.push(deck.slice(PLAYERS * n));
   return { hands, lost };
 }
 
-const parseHand = text => text.split(/[\s,]+/).filter(Boolean).map(c => c.toUpperCase());
+// The suit letters of either language are accepted (C3 or H3 for the 3 of Colline).
+const parseHand = text => text.split(/[\s,]+/).filter(Boolean).map(parseCard);
 
 // ---------- Rendering ----------
+// Every text on screen goes through t() (i18n.js): the page is redrawn in the current language.
 
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Translated, then escaped for HTML.
+const tx = (key, params) => esc(t(key, params));
 
-const verdict = s => chosen(s).every(n => CHARACTERS[n].check(s, s.owners[n])) ? 'Victoire' : 'Défaite';
+const victory = s => chosen(s).every(n => CHARACTERS[n].check(s, s.owners[n]));
+const verdict = s => t(victory(s) ? 'verdict.win' : 'verdict.lose');
 
 // Suit symbols (24×24 SVG paths, drawn with the suit colour).
 const SUIT_ICONS = {
@@ -509,17 +511,17 @@ const SUIT_ICONS = {
   A: '<path fill-rule="evenodd" d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 1 0 0-17zm0 3.3a5.2 5.2 0 1 1 0 10.4 5.2 5.2 0 1 1 0-10.4z"/>',
 };
 const suitIcon = suit => `<svg class="suit" viewBox="0 0 24 24" aria-hidden="true">${SUIT_ICONS[suit]}</svg>`;
-const suitTag = suit => `<span class="suit-tag s-${suit}">${suitIcon(suit)}${SUITS[suit].label}</span>`;
+const suitTag = suit => `<span class="suit-tag s-${suit}">${suitIcon(suit)}${esc(suitName(suit))}</span>`;
 
 // A card. o.player makes it a button (click = give or play it); o.dim: the click would be refused;
 // o.blocked: covered in the pyramid; o.claim: the 1 of Anneau played to win the trick.
 function cardHTML(c, o = {}) {
-  if (o.back) return `<span class="card back${o.small ? ' small' : ''}" title="Carte face cachée"></span>`;
+  if (o.back) return `<span class="card back${o.small ? ' small' : ''}" title="${tx('card.back')}"></span>`;
   const suit = suitOf(c), rank = rankOf(c);
   const cls = ['card', 's-' + suit, o.small && 'small', o.dim && 'dim', o.blocked && 'blocked',
     c === ONE_RING && 'one-ring', o.claim && 'claim', o.fresh && 'fresh'].filter(Boolean).join(' ');
-  const title = `${rank} de ${SUITS[suit].label}${c === ONE_RING ? ' : l\'Anneau unique' : ''}` +
-    (o.blocked ? ' (recouverte)' : '') + (o.claim ? ' (remporte le pli)' : '');
+  const title = t('card.title', { rank, suit }) + (c === ONE_RING ? t('card.oneRing') : '') +
+    (o.blocked ? t('card.blocked') : '') + (o.claim ? t('card.claim') : '');
   const inner = `<span class="rank">${rank}</span>${suitIcon(suit)}<span class="rank rank-b">${rank}</span>`;
   return o.player !== undefined
     ? `<button type="button" class="${cls}" data-p="${o.player}" data-c="${c}" title="${esc(title)}">${inner}</button>`
@@ -548,78 +550,71 @@ function activeSeat(s) {
   return s.ringChoice ?? toPlay(s);
 }
 
-const phaseLabel = s => s.phase === 'draft' ? 'Choix des personnages'
-  : s.phase === 'setup' ? 'Mise en place'
-  : isOver(s) ? 'Fin de manche' : `Pli ${s.tricks.length + 1}`;
+const phaseLabel = s => s.phase === 'draft' ? t('phase.draft')
+  : s.phase === 'setup' ? t('phase.setup')
+  : isOver(s) ? t('phase.over') : t('phase.trick', { n: s.tricks.length + 1 });
 
 // Buttons for the choice the current action needs: exchange partner, or winning with the 1 of Anneau.
 function choiceButtons(s) {
   if (s.ringChoice !== null)
-    return '<button class="btn primary" data-ring="1">Remporter le pli</button>' +
-      '<button class="btn" data-ring="0">Ne pas remporter</button>';
+    return `<button class="btn primary" data-ring="1">${tx('btn.claim')}</button>` +
+      `<button class="btn" data-ring="0">${tx('btn.noClaim')}</button>`;
   const e = currentExchange(s);
   return e && e.to === null
-    ? e.candidates.map(n => `<button class="btn primary" data-partner="${n}">${n}</button>`).join('') : '';
+    ? e.candidates.map(n => `<button class="btn primary" data-partner="${n}">${esc(charName(n))}</button>`).join('') : '';
 }
 
 function statusText(s) {
   if (s.phase === 'draft') {
-    if (s.draft[0] === DUMMY) return `${PLAYER_NAMES[s.controller]} choisit le personnage du joueur fictif`;
-    return `${SEATS[s.draft[0]]} choisit un personnage`;
+    if (s.draft[0] === DUMMY) return t('status.dummyPicks', { player: s.controller });
+    return t('status.picks', { seat: s.draft[0] });
   }
   if (s.phase === 'setup') {
     const e = currentExchange(s);
-    if (e.to === null) return `${SEATS[s.owners[e.from]]} (${e.from}) choisit avec qui échanger`;
+    if (e.to === null) return t('status.choosesPartner', { seat: s.owners[e.from], character: e.from });
     const giver = exchangeGiver(s, e);
     const [p, q] = exchangePlayers(s, e);
     const receiver = giver === p ? q : p;
-    const name = seat => seat === DUMMY ? 'la pyramide' : SEATS[seat];
-    const how = giver === DUMMY
-      ? `${PLAYER_NAMES[s.controller]} choisit une carte libre de la pyramide`
-      : `${SEATS[giver]} affiche sa main et choisit une carte`;
-    const character = seat => seat === p ? e.from : e.to;
-    return `Échange ${e.from} ↔ ${e.to} : ${e.given.length === 0 ? '' : 'on rend une carte (ce peut être la même). '}` +
-      `${how}, à donner à ${name(receiver)} (${character(receiver)})`;
+    return t('status.exchange', {
+      from: e.from, to: e.to, back: e.given.length > 0, giver, receiver,
+      receiverCharacter: receiver === p ? e.from : e.to, controller: s.controller,
+    });
   }
-  if (isOver(s)) return 'Manche terminée : ' + verdict(s);
-  if (s.ringChoice !== null) {
-    const who = s.ringChoice === DUMMY ? `${PLAYER_NAMES[s.controller]} (pour le joueur fictif)` : SEATS[s.ringChoice];
-    return `${who} a joué l'Anneau unique : remporter le pli avec ?`;
-  }
+  if (isOver(s)) return t('status.over', { verdict: verdict(s) });
+  if (s.ringChoice !== null) return t('status.ringChoice', { seat: s.ringChoice, controller: s.controller });
   return toPlay(s) === DUMMY
-    ? `${PLAYER_NAMES[s.controller]} joue une carte de la pyramide` : `${SEATS[toPlay(s)]} joue`;
+    ? t('status.dummyPlays', { player: s.controller }) : t('status.plays', { seat: toPlay(s) });
 }
 
 function renderHud(s) {
   const ch = CHAPTERS[s.chapter - 1];
-  const stars = ch.tokens['Étoile'] || 0;
+  const stars = ch.tokens.star || 0;
   const token = s.ringToken
-    ? `<div class="chip ring-token${s.ringsOpen ? ' open' : ''}" title="Pion Anneau, chez ${SEATS[s.ringToken.holder]}">
-        <span class="k">Pion Anneau</span>${suitIcon('A')}<b>${esc(s.ringToken.side)}</b></div>` : '';
+    ? `<div class="chip ring-token${s.ringsOpen ? ' open' : ''}" title="${tx('hud.ringTokenTitle', { seat: s.ringToken.holder })}">
+        <span class="k">${tx('hud.ringToken')}</span>${suitIcon('A')}<b>${esc(ringSide(s.ringToken.side))}</b></div>` : '';
   $('hud').innerHTML =
-    `<div class="chip"><span class="k">Chapitre</span><b>${ch.number}</b><span class="muted">${ch.length}</span></div>` +
-    `<div class="chip"><span class="k">Carte perdue</span>${cardHTML(s.lostCard, { small: true })}</div>` +
+    `<div class="chip"><span class="k">${tx('hud.chapter')}</span><b>${ch.number}</b><span class="muted">${esc(lengthName(ch.length))}</span></div>` +
+    `<div class="chip"><span class="k">${tx('hud.lost')}</span>${cardHTML(s.lostCard, { small: true })}</div>` +
     token +
-    (stars ? `<div class="chip" title="${s.stars.length} pion(s) Étoile posé(s) sur ${stars}"><span class="k">Étoiles</span>` +
+    (stars ? `<div class="chip" title="${tx('hud.starsTitle', { n: s.stars.length, total: stars })}"><span class="k">${tx('hud.stars')}</span>` +
       `<span class="stars">${'<i class="on">★</i>'.repeat(s.stars.length)}${'<i>★</i>'.repeat(Math.max(0, stars - s.stars.length))}</span></div>` : '');
 }
 
 function renderPrompt(s) {
   const el = $('prompt');
   if (isOver(s)) {
-    const win = verdict(s) === 'Victoire';
-    el.className = 'prompt result ' + (win ? 'win' : 'lose');
-    el.innerHTML = `<div class="phase">Fin de manche</div>
-      <div class="big">${verdict(s)}</div>
+    el.className = 'prompt result ' + (victory(s) ? 'win' : 'lose');
+    el.innerHTML = `<div class="phase">${tx('phase.over')}</div>
+      <div class="big">${esc(verdict(s))}</div>
       <div class="sub">${chosen(s).map(n => {
         const ok = CHARACTERS[n].check(s, s.owners[n]);
-        return `<span class="pill ${ok ? 'ok' : 'ko'}">${ok ? '✓' : '✗'} ${n}</span>`;
+        return `<span class="pill ${ok ? 'ok' : 'ko'}">${ok ? '✓' : '✗'} ${esc(charName(n))}</span>`;
       }).join('')}</div>
-      <div class="choices"><button class="btn primary" data-action="new">Nouvelle manche</button></div>`;
+      <div class="choices"><button class="btn primary" data-action="new">${tx('page.newRound')}</button></div>`;
     return;
   }
   el.className = 'prompt' + (s.ringChoice !== null || (currentExchange(s) && currentExchange(s).to === null) ? ' choice' : '');
-  el.innerHTML = `<div class="phase">${phaseLabel(s)}</div>
+  el.innerHTML = `<div class="phase">${esc(phaseLabel(s))}</div>
     <div class="msg">${esc(statusText(s))}</div>
     <div class="choices">${choiceButtons(s)}</div>`;
 }
@@ -634,24 +629,25 @@ function renderTrick(s) {
   const fresh = key !== seenTrick;
   seenTrick = key;
   const order = SEATS.map((_, i) => (s.leader + i) % SEATS.length);
+  const bearer = chapterCharacters(s).find(n => CHARACTERS[n].ringBearer) || 'Frodon';
   const current = playing
-    ? `<div class="trick-head"><h3>Pli ${s.tricks.length + 1}</h3>` +
-      (s.trick.length ? `<span class="muted">Couleur demandée</span> ${suitTag(suitOf(s.trick[0].card))}` : '<span class="muted">En attente de l\'ouverture</span>') +
+    ? `<div class="trick-head"><h3>${tx('phase.trick', { n: s.tricks.length + 1 })}</h3>` +
+      (s.trick.length ? `<span class="muted">${tx('trick.led')}</span> ${suitTag(suitOf(s.trick[0].card))}` : `<span class="muted">${tx('trick.waiting')}</span>`) +
       `</div><div class="slots">${order.map((p, i) => {
         const play = s.trick[i];
         const turn = !play && toPlay(s) === p && s.ringChoice === null;
         return `<div class="slot${turn ? ' turn' : ''}">
           ${play ? cardHTML(play.card, { claim: play.claim, fresh: fresh && i === s.trick.length - 1 }) : '<span class="card placeholder"></span>'}
-          <div class="slot-name">${i === 0 ? '<span class="lead">ouvre</span>' : ''}${SEATS[p]}</div></div>`;
+          <div class="slot-name">${i === 0 ? `<span class="lead">${tx('trick.leads')}</span>` : ''}${esc(seatName(p))}</div></div>`;
       }).join('')}</div>`
-    : `<div class="trick-head"><h3>${over ? 'Manche terminée' : 'Le premier pli'}</h3></div>
-       <p class="muted center">${over ? `${s.tricks.length} plis joués.` : 'Il commence après le choix des personnages et les échanges. Frodon ouvre.'}</p>`;
+    : `<div class="trick-head"><h3>${tx(over ? 'trick.over' : 'trick.first')}</h3></div>
+       <p class="muted center">${over ? tx('trick.played', { n: s.tricks.length }) : tx('trick.firstHint', { character: bearer })}</p>`;
   const last = s.tricks[s.tricks.length - 1];
   const previous = last
-    ? `<div class="last"><div class="trick-head"><h3>Pli ${last.number}</h3><span class="muted">précédent</span></div>
+    ? `<div class="last"><div class="trick-head"><h3>${tx('phase.trick', { n: last.number })}</h3><span class="muted">${tx('trick.previous')}</span></div>
         <div class="slots small">${last.plays.map(x => `<div class="slot${x.player === last.winner ? ' winner' : ''}">
-          ${cardHTML(x.card, { small: true, claim: x.claim })}<div class="slot-name">${SEATS[x.player]}</div></div>`).join('')}</div>
-        <div class="won-by">Remporté par <b>${SEATS[last.winner]}</b></div></div>` : '';
+          ${cardHTML(x.card, { small: true, claim: x.claim })}<div class="slot-name">${esc(seatName(x.player))}</div></div>`).join('')}</div>
+        <div class="won-by">${tx('trick.wonBy')} <b>${esc(seatName(last.winner))}</b></div></div>` : '';
   $('trick').innerHTML = `<div class="current">${current}</div>${previous}`;
 }
 
@@ -666,7 +662,7 @@ function pyramidHTML(s, isLegal) {
   const added = s.pyramid.filter(x => x.row === -1 && x.card)
     .map(x => cardHTML(x.card, { player: DUMMY, dim: !isLegal(x.card) })).join('');
   return `<div class="pyramid-wrap"><div class="pyramid">${rows}</div>` +
-    (added ? `<div class="added"><span class="k">Ajoutées</span><div class="hand">${added}</div></div>` : '') + '</div>';
+    (added ? `<div class="added"><span class="k">${tx('pyramid.added')}</span><div class="hand">${added}</div></div>` : '') + '</div>';
 }
 
 // Which hands are shown on screen. Not part of the game state: players must not show their cards.
@@ -680,27 +676,28 @@ function seatHTML(s, p) {
   const mine = chars.filter(n => CHARACTERS[n].setAside);
   const shown = s.won[p].filter(c => mine.some(n => CHARACTERS[n].setAside(c)));
   const isLegal = c => legal(s, p, c);
-  const verb = s.phase === 'draft' ? 'choisit' : s.phase === 'setup' ? (currentExchange(s).to === null ? 'choisit' : 'donne') : 'joue';
-  const badge = active ? `<span class="turn-badge">${p === DUMMY ? `${PLAYER_NAMES[s.controller]} ${verb}` : `À toi : ${verb}`}</span>` : '';
+  const verb = s.phase === 'draft' ? 'pick' : s.phase === 'setup' ? (currentExchange(s).to === null ? 'pick' : 'give') : 'play';
+  const badge = active
+    ? `<span class="turn-badge">${p === DUMMY ? tx('seat.controllerTurn', { player: s.controller, verb }) : tx('seat.yourTurn', { verb })}</span>` : '';
 
   let hand;
   if (p === DUMMY) hand = pyramidHTML(s, isLegal);
-  else if (s.hands[p].length === 0) hand = '<span class="muted">Main vide</span>';
+  else if (s.hands[p].length === 0) hand = `<span class="muted">${tx('seat.emptyHand')}</span>`;
   else if (visible[p]) hand = `<div class="hand open">${s.hands[p].map(c => cardHTML(c, { player: p, dim: !isLegal(c) })).join('')}</div>` +
-    `<button type="button" class="btn ghost" data-toggle="${p}">Cacher la main</button>`;
+    `<button type="button" class="btn ghost" data-toggle="${p}">${tx('seat.hide')}</button>`;
   else hand = `<div class="hand hidden-hand">${s.hands[p].map(() => cardHTML(null, { back: true })).join('')}</div>` +
-    `<button type="button" class="btn${active ? ' primary' : ''}" data-toggle="${p}">Voir la main</button>`;
+    `<button type="button" class="btn${active ? ' primary' : ''}" data-toggle="${p}">${tx('seat.show')}</button>`;
 
   return `<div class="seat${active ? ' active' : ''}${p === DUMMY ? ' dummy' : ''}">
     <div class="seat-head">
-      <div class="seat-title"><h3>${SEATS[p]}</h3>${p === DUMMY ? `<span class="muted">contrôlé par ${PLAYER_NAMES[s.controller]}</span>` : ''}${badge}</div>
-      <div class="seat-chars">${chars.map(n => `<span class="char-chip${s.stars.includes(n) ? ' starred' : ''}">${s.stars.includes(n) ? '★ ' : ''}${n}</span>`).join('') || '<span class="muted">Pas encore de personnage</span>'}</div>
+      <div class="seat-title"><h3>${esc(seatName(p))}</h3>${p === DUMMY ? `<span class="muted">${tx('seat.controlledBy', { player: s.controller })}</span>` : ''}${badge}</div>
+      <div class="seat-chars">${chars.map(n => `<span class="char-chip${s.stars.includes(n) ? ' starred' : ''}">${s.stars.includes(n) ? '★ ' : ''}${esc(charName(n))}</span>`).join('') || `<span class="muted">${tx('seat.noCharacter')}</span>`}</div>
     </div>
     <div class="seat-body">${hand}</div>
     <div class="seat-foot">
-      <span class="stat"><b>${trickCount(s, p)}</b> pli(s)</span>
-      <span class="stat" title="Cartes gagnées, face cachée"><span class="pile">${s.won[p].length - shown.length}</span> en pile</span>
-      ${shown.length ? `<span class="stat aside"><span class="k">Mises de côté</span>${sortCards(shown).map(c => cardHTML(c, { small: true })).join('')}</span>` : ''}
+      <span class="stat"><b>${trickCount(s, p)}</b> ${tx('seat.tricks')}</span>
+      <span class="stat" title="${tx('seat.pileTitle')}"><span class="pile">${s.won[p].length - shown.length}</span> ${tx('seat.pile')}</span>
+      ${shown.length ? `<span class="stat aside"><span class="k">${tx('seat.aside')}</span>${sortCards(shown).map(c => cardHTML(c, { small: true })).join('')}</span>` : ''}
     </div>
   </div>`;
 }
@@ -710,28 +707,28 @@ function renderCharacters(s) {
   const over = isOver(s);
   $('characters').innerHTML = chapterCharacters(s).map(n => {
     const c = CHARACTERS[n], p = s.owners[n], req = ch.required.includes(n);
-    const head = `<div class="char-head"><h3>${n}</h3>${req ? '<span class="req" title="Personnage à étoile : à choisir obligatoirement">★ obligatoire</span>' : ''}</div>`;
-    const objective = `<p class="objective">${esc(c.objective)}</p>`;
+    const head = `<div class="char-head"><h3>${esc(charName(n))}</h3>${req ? `<span class="req" title="${tx('char.requiredTitle')}">${tx('char.required')}</span>` : ''}</div>`;
+    const objective = `<p class="objective">${tx('obj.' + n)}</p>`;
     if (p === undefined) {
       const ok = s.phase === 'draft' && DRAFT_RULES.every(r => !r(s, { player: s.draft[0], character: n }));
       const action = s.phase === 'draft'
-        ? `<button class="btn small${ok ? ' primary' : ''}" data-pick="${n}">Choisir pour ${s.draft[0] === DUMMY ? 'le joueur fictif' : SEATS[s.draft[0]]}</button>`
-        : '<span class="muted">Non choisi</span>';
+        ? `<button class="btn small${ok ? ' primary' : ''}" data-pick="${n}">${tx('char.pickFor', { seat: s.draft[0] })}</button>`
+        : `<span class="muted">${tx('char.notChosen')}</span>`;
       return `<div class="char free">${head}${objective}<div class="char-foot">${action}</div></div>`;
     }
     const ok = c.check(s, p);
-    const status = over ? (ok ? ['ok', 'Atteint'] : ['ko', 'Échoué'])
-      : c.endOnly ? ['wait', 'Jugé en fin de manche'] : (ok ? ['ok', 'Atteint'] : ['wait', 'En cours']);
+    const status = over ? (ok ? ['ok', 'char.met'] : ['ko', 'char.failed'])
+      : c.endOnly ? ['wait', 'char.endOnly'] : (ok ? ['ok', 'char.met'] : ['wait', 'char.ongoing']);
     return `<div class="char${s.stars.includes(n) ? ' starred' : ''}">${head}${objective}
-      <div class="char-foot"><span class="owner">${SEATS[p]}</span><span class="value">${esc(c.value(s, p))}</span>
-      <span class="pill ${status[0]}">${s.stars.includes(n) ? '★ ' : ''}${status[1]}</span></div></div>`;
+      <div class="char-foot"><span class="owner">${esc(seatName(p))}</span><span class="value">${esc(t(c.value(s, p)))}</span>
+      <span class="pill ${status[0]}">${s.stars.includes(n) ? '★ ' : ''}${tx(status[1])}</span></div></div>`;
   }).join('');
 }
 
 function renderLog(s) {
   $('log').innerHTML = s.log.map(e =>
-    `<li${e.errors.length ? ' class="refused"' : ''}><span class="t">P${e.trick}</span><div>${esc(e.text)}` +
-    `${e.errors.length ? `<div class="err">Refusé : ${esc(e.errors.join(' '))}</div>` : ''}</div></li>`).reverse().join('');
+    `<li${e.errors.length ? ' class="refused"' : ''}><span class="t">${tx('log.trick', { n: e.trick })}</span><div>${esc(t(e.text))}` +
+    `${e.errors.length ? `<div class="err">${tx('log.refused', { errors: e.errors.map(m => t(m)) })}</div>` : ''}</div></li>`).reverse().join('');
 }
 
 // A refused action shows its reason in a toast for a moment.
@@ -741,11 +738,11 @@ function toastRefusals(s) {
   const refused = s.log.slice(seenLog).filter(e => e.errors.length).pop();
   seenLog = s.log.length;
   if (!refused) return;
-  const t = $('toast');
-  t.textContent = refused.errors.join(' ');
-  t.classList.add('show');
+  const el = $('toast');
+  el.textContent = refused.errors.map(m => t(m)).join(' ');
+  el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
 }
 
 function render() {
@@ -760,20 +757,59 @@ function render() {
   updateSetupForm();
 }
 
+// ---------- Language ----------
+
+// The fixed texts of index.html carry data-i18n (text), data-i18n-placeholder, data-i18n-aria-label
+// or data-i18n-title attributes, whose value is a key of i18n.js.
+function renderStaticText() {
+  document.documentElement.lang = lang;
+  document.title = t('page.title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  for (const attr of ['placeholder', 'aria-label', 'title']) {
+    const data = 'i18n' + attr.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase());
+    document.querySelectorAll(`[data-i18n-${attr}]`).forEach(el => el.setAttribute(attr, t(el.dataset[data])));
+  }
+  document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+  const chapter = $('f-chapter').value;
+  $('f-chapter').innerHTML = CHAPTERS.map(c =>
+    `<option value="${c.number}">${tx('form.chapterOption', { number: c.number, length: c.characters.length ? c.length : null })}</option>`).join('');
+  if (chapter) $('f-chapter').value = chapter;
+  renderSetupCharacters();
+  renderSetupErrors();
+  renderRules();
+}
+
+// The rules dialog, in the current language. The suits and the characters of each chapter come
+// from the configuration, so the text follows the code.
+function renderRules() {
+  const suits = Object.entries(SUITS).map(([k, d]) => `<li>${suitTag(k)} 1–${d.ranks}</li>`).join('');
+  const chapters = CHAPTERS.filter(c => c.characters.length).map(c => `<h4>${tx('form.chapterOption', { number: c.number, length: c.length })}</h4>
+    <ul>${c.characters.map(n => `<li><b>${esc(charName(n))}</b>${c.required.includes(n) ? ' ★' : ''}${tx('rules.colon')}${tx(CHARACTERS[n] ? 'obj.' + n : 'form.objectiveTodo')}</li>`).join('')}</ul>`).join('');
+  $('rules').innerHTML = (dict().rules || I18N.fr.rules)({ suits: `<ul class="suit-list">${suits}</ul>`, chapters });
+}
+
+function switchLang(l) {
+  setLang(l);
+  renderStaticText();
+  render();
+}
+
+// ---------- Setup form ----------
+
 // Setup form: the characters of the chosen chapter. They are picked once the cards are dealt.
 function renderSetupCharacters() {
   const ch = CHAPTERS[Number($('f-chapter').value) - 1];
   $('f-characters').innerHTML = ch.characters.length
     ? ch.characters.map(n => {
         const c = CHARACTERS[n];
-        const who = c && c.ringBearer ? `Joueur qui reçoit l'Anneau unique` : 'Choisi après la donne';
-        return `<div class="char"><div class="char-head"><h3>${n}</h3>${ch.required.includes(n) ? '<span class="req">★ obligatoire</span>' : ''}</div>` +
-          `<p class="objective">${esc(c ? c.objective : 'Objectif à compléter')}</p><div class="char-foot"><span class="muted">${who}</span></div></div>`;
+        const who = tx(c && c.ringBearer ? 'form.ringBearer' : 'form.pickedLater');
+        return `<div class="char"><div class="char-head"><h3>${esc(charName(n))}</h3>${ch.required.includes(n) ? `<span class="req">${tx('char.required')}</span>` : ''}</div>` +
+          `<p class="objective">${tx(c ? 'obj.' + n : 'form.objectiveTodo')}</p><div class="char-foot"><span class="muted">${who}</span></div></div>`;
       }).join('')
-    : '<p class="muted">Personnages à compléter pour ce chapitre.</p>';
+    : `<p class="muted">${tx('form.charactersTodo')}</p>`;
 }
 
-// Returns the reasons why the round cannot start with this setup (in French).
+// Returns the reasons why the round cannot start with this setup (messages).
 function setupErrors(chapter, hands, lostCard) {
   const ch = CHAPTERS[chapter - 1];
   const errors = [];
@@ -783,40 +819,47 @@ function setupErrors(chapter, hands, lostCard) {
   const deck = fullDeck();
   const unknown = all.filter(c => !deck.includes(c));
   const doubles = all.filter((c, i) => all.indexOf(c) !== i);
-  if (unknown.length) errors.push(`Cartes inconnues : ${unknown.join(', ')}.`);
-  if (doubles.length) errors.push(`Cartes en double : ${doubles.join(', ')}.`);
+  if (unknown.length) errors.push(msg('setup.unknown', { cards: unknown }));
+  if (doubles.length) errors.push(msg('setup.doubles', { cards: doubles }));
 
   // Step 3: each player receives HAND_SIZE cards.
-  const n = HAND_SIZE[PLAYER_NAMES.length];
-  hands.slice(0, PLAYER_NAMES.length).forEach((h, p) => {
-    if (h.length !== n) errors.push(`${SEATS[p]} doit recevoir ${n} cartes (${h.length} saisies).`);
+  const n = HAND_SIZE[PLAYERS];
+  hands.slice(0, PLAYERS).forEach((h, p) => {
+    if (h.length !== n) errors.push(msg('setup.handSize', { seat: p, n, got: h.length }));
   });
   // The fictitious player gets every card left: the whole deck is in play.
   if (DUMMY >= 0) {
     const missing = deck.filter(c => !all.includes(c));
-    if (missing.length) errors.push(`Cartes manquantes (elles vont au joueur fictif) : ${missing.join(', ')}.`);
+    if (missing.length) errors.push(msg('setup.missing', { cards: missing }));
   }
 
   // Step 2: there is a lost card, and it is never the 1 of Anneau.
-  if (!lostCard) errors.push('Il faut une carte perdue.');
-  if (lostCard === ONE_RING) errors.push(`La carte perdue ne peut pas être le 1 d'Anneau (${ONE_RING}).`);
+  if (!lostCard) errors.push(msg('setup.noLost'));
+  if (lostCard === ONE_RING) errors.push(msg('setup.lostIsRing', { card: ONE_RING }));
 
   // Characters with a star must all be defined; the ring bearer needs someone holding the One Ring.
-  for (const n of ch.required) {
-    const c = CHARACTERS[n];
-    if (!c) errors.push(`${n} est obligatoire mais pas encore défini.`);
+  for (const name of ch.required) {
+    const c = CHARACTERS[name];
+    if (!c) errors.push(msg('setup.undefined', { character: name }));
     else if (c.ringBearer && !hands.some(h => h.includes(ONE_RING)))
-      errors.push(`${n} est obligatoire, mais personne n'a reçu l'Anneau unique (${ONE_RING}).`);
+      errors.push(msg('setup.noRing', { character: name, card: ONE_RING }));
   }
   return errors;
+}
+
+// The reasons why the last setup was refused, shown in the form (kept as messages, so they follow
+// a change of language).
+let setupMessages = [];
+function renderSetupErrors() {
+  $('setup-errors').textContent = setupMessages.length ? t('form.refused', { errors: setupMessages.map(m => t(m)) }) : '';
 }
 
 // Starts a round if the setup is valid; otherwise shows why. Returns whether it started.
 function start(hands, lostCard) {
   const chapter = Number($('f-chapter').value);
-  const errors = setupErrors(chapter, hands, lostCard);
-  $('setup-errors').textContent = errors.length ? 'Mise en place refusée : ' + errors.join(' ') : '';
-  if (errors.length) return false;
+  setupMessages = setupErrors(chapter, hands, lostCard);
+  renderSetupErrors();
+  if (setupMessages.length) return false;
   newRound(chapter, hands, lostCard);
   visible.fill(false);
   if ($('setup-dialog').open) $('setup-dialog').close();
@@ -844,7 +887,7 @@ let manualEntry = false;
 function updateSetupForm() {
   const playing = state !== null && !isOver(state);
   $('open-setup').disabled = playing;
-  $('open-setup').title = playing ? 'Disponible à la fin de la manche (ou rechargez la page pour une nouvelle donne)' : '';
+  $('open-setup').title = playing ? t('page.newRoundLocked') : '';
   ['f-chapter', 'f-random'].forEach(id => { $(id).disabled = playing; });
   $('f-manual').disabled = playing || manualEntry;
   $('f-manual-fields').hidden = !manualEntry;
@@ -853,7 +896,8 @@ function updateSetupForm() {
 
 function openSetup() {
   if (state !== null && !isOver(state)) return;
-  $('setup-errors').textContent = '';
+  setupMessages = [];
+  renderSetupErrors();
   $('setup-dialog').showModal();
 }
 
@@ -869,13 +913,13 @@ function onCardClick(player, card) {
 }
 
 function init() {
-  $('f-chapter').innerHTML = CHAPTERS.map(c =>
-    `<option value="${c.number}">Chapitre ${c.number}${c.characters.length ? ` (${c.length})` : ' : à compléter'}</option>`).join('');
+  renderStaticText();
   $('f-chapter').addEventListener('change', renderSetupCharacters);
   $('f-random').addEventListener('click', startRandom);
   $('f-manual').addEventListener('click', () => { manualEntry = true; updateSetupForm(); $('f-hand0').focus(); });
   $('setup-form').addEventListener('submit', ev => { ev.preventDefault(); startFromForm(); });
   $('open-setup').addEventListener('click', openSetup);
+  $('open-rules').addEventListener('click', () => $('rules-dialog').showModal());
   document.addEventListener('click', ev => {
     const b = ev.target.closest('button');
     if (!b || b.disabled) return;
@@ -889,10 +933,10 @@ function init() {
     else if (d.partner) choosePartner(d.partner);
     else if (d.ring) chooseRing(d.ring === '1');
     else if (d.pick) pick(d.pick);
+    else if (d.lang) switchLang(d.lang);
     else if (d.action === 'new') openSetup();
-    else if (d.action === 'close') $('setup-dialog').close();
+    else if (d.action === 'close') b.closest('dialog').close();
   });
-  renderSetupCharacters();
   startRandom();
 }
 

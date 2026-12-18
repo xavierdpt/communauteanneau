@@ -13,6 +13,11 @@ Pippin), leurs objectifs et ses pions. Les chapitres 2 à 18 restent à complét
 
 Aucune installation : ouvrir `index.html` dans un navigateur.
 
+- L'interface est en français ou en anglais, selon la langue du navigateur. Le sélecteur FR / EN
+  de la barre du haut permet de changer à tout moment (le choix est gardé). Les règles du jeu
+  sont en français : c'est le français qui fait foi.
+- Le bouton « Règles » de la barre du haut affiche les règles du jeu, en français ou en anglais.
+
 - Au chargement, une manche du chapitre 1 est distribuée au hasard.
 - Les deux joueurs jouent sur le même écran, avec le joueur fictif (la pyramide) contrôlé par
   l'un d'eux. Chaque main est cachée : on clique sur « Voir la main » à son tour.
@@ -28,4 +33,5 @@ Aucune installation : ouvrir `index.html` dans un navigateur.
 - `index.html` : la page.
 - `script.js` : l'état de la partie, les règles et l'affichage.
 - `style.css` : le thème et la mise en page.
+- `i18n.js` : les textes de l'interface, en français et en anglais.
 - `CLAUDE.md` : les règles du jeu appliquées et les conventions du code.
