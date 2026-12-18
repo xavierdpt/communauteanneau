@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Communauté de l'Anneau : arbitre</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-ring" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zm0 3.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 1 1 0-11.6z"/></svg>
+    <div>
+      <h1>Communauté de l'Anneau</h1>
+      <div class="tagline">Arbitre du jeu de plis</div>
+    </div>
+  </div>
+  <div id="hud" class="hud"></div>
+  <button id="open-setup" class="btn">Nouvelle manche</button>
+</header>
+
+<main class="layout">
+  <section class="table">
+    <div id="prompt" class="prompt"></div>
+    <div id="seat-2" class="seat-holder"></div>
+    <div id="trick" class="trick-zone"></div>
+    <div class="players">
+      <div id="seat-0" class="seat-holder"></div>
+      <div id="seat-1" class="seat-holder"></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>Personnages</h2>
+      <div id="characters" class="characters"></div>
+    </section>
+    <section class="panel log-panel">
+      <h2>Journal</h2>
+      <ol id="log" class="log"></ol>
+    </section>
+  </aside>
+</main>
+
+<div id="toast" class="toast" role="alert"></div>
+
+<dialog id="setup-dialog">
+  <form id="setup-form">
+    <div class="dialog-head">
+      <h2>Nouvelle manche</h2>
+      <button type="button" class="icon-btn" data-action="close" aria-label="Fermer">×</button>
+    </div>
+    <label class="field"><span>Chapitre</span><select id="f-chapter"></select></label>
+    <div id="f-characters" class="setup-chars"></div>
+    <div class="actions">
+      <button type="button" id="f-random" class="btn primary">Distribuer au hasard et commencer</button>
+      <button type="button" id="f-manual" class="btn">Saisir une donne à la main</button>
+    </div>
+    <fieldset id="f-manual-fields" class="manual" hidden>
+      <label class="field"><span>Main joueur 1</span><input id="f-hand0" placeholder="C1 C2 M5 …" autocomplete="off"></label>
+      <label class="field"><span>Main joueur 2</span><input id="f-hand1" placeholder="F3 O8 A2 …" autocomplete="off"></label>
+      <label class="field"><span>Pyramide <small>bas 5, milieu 4, haut 3</small></span><input id="f-hand2" autocomplete="off"></label>
+      <label class="field"><span>Carte perdue</span><input id="f-lost" size="4" autocomplete="off"></label>
+      <button id="f-start" class="btn primary">Commencer avec ces mains</button>
+    </fieldset>
+    <p id="setup-errors" class="errors"></p>
+  </form>
+</dialog>
+
+<script src="script.js"></script>
+</body>
+</html>
